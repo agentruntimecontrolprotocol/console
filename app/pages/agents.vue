@@ -1,22 +1,18 @@
 <script setup lang="ts">
-import type { AgentInfo } from '../composables/useArcpJobs'
+const { status, error, agents, jobs, runtime, connect, refresh } = useArcpJobs()
 
-const { status, error, agents, runtime, connect } = useArcpJobs()
-
+let timer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   try {
     await connect()
+    await refresh()
   } catch {
     // surfaced via status
   }
+  timer = setInterval(() => void refresh().catch(() => {}), 3000)
 })
-
-const submitFor = ref<AgentInfo | null>(null)
-const submitOpen = computed({
-  get: () => submitFor.value !== null,
-  set: (open) => {
-    if (!open) submitFor.value = null
-  },
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
 })
 
 const agentIcon: Record<string, string> = {
@@ -27,9 +23,23 @@ function iconFor(name: string): string {
   return agentIcon[name] ?? 'i-material-symbols-robot-2-outline'
 }
 
-function onSubmitted(): void {
-  submitFor.value = null
-  navigateTo('/jobs')
+// Versions advertised by the runtime (§6.2). Falls back to the default, or
+// "unversioned" when the runtime advertises a bare agent name.
+function versionsOf(a: { versions?: string[]; default?: string }): string[] {
+  if (a.versions?.length) return a.versions
+  return a.default ? [a.default] : []
+}
+
+// Jobs targeting each agent (bare name), from the merged job list.
+function countsFor(name: string): { running: number; total: number } {
+  let running = 0
+  let total = 0
+  for (const j of jobs.value) {
+    if (j.agent.split('@')[0] !== name) continue
+    total += 1
+    if (j.status === 'running' || j.status === 'pending') running += 1
+  }
+  return { running, total }
 }
 </script>
 
@@ -39,6 +49,7 @@ function onSubmitted(): void {
       <h1 class="text-2xl font-semibold tracking-tight">Agents</h1>
       <p class="mt-1 text-sm text-muted">
         Agents this runtime advertises{{ runtime ? ` — ${runtime.name}@${runtime.version}` : '' }}.
+        Submit a job from <ULink to="/jobs" class="text-primary">Jobs</ULink> to target one.
       </p>
     </div>
 
@@ -54,53 +65,60 @@ function onSubmitted(): void {
 
       <div v-else-if="agents.length" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <UCard v-for="a in agents" :key="a.name">
-          <div class="flex flex-col gap-3">
-            <div class="flex items-center gap-3">
-              <div class="flex size-10 items-center justify-center rounded-md bg-primary/10">
-                <UIcon :name="iconFor(a.name)" class="size-5 text-primary" />
-              </div>
-              <div class="min-w-0">
-                <div class="truncate font-mono font-medium text-highlighted">{{ a.name }}</div>
-                <div class="text-xs text-muted">{{ a.version ? `v${a.version}` : 'unversioned' }}</div>
-              </div>
+          <div class="flex items-center gap-3">
+            <div class="flex size-10 items-center justify-center rounded-md bg-primary/10">
+              <UIcon :name="iconFor(a.name)" class="size-5 text-primary" />
             </div>
-            <p v-if="a.description" class="text-sm text-muted">{{ a.description }}</p>
-            <div>
-              <UButton
-                label="Run"
+            <div class="min-w-0">
+              <div class="truncate font-mono font-semibold text-highlighted">{{ a.name }}</div>
+              <div v-if="a.description" class="truncate text-xs text-muted">{{ a.description }}</div>
+            </div>
+          </div>
+
+          <div class="mt-4 border-t border-default pt-3">
+            <p class="mb-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-dimmed">
+              Versions
+            </p>
+            <div v-if="versionsOf(a).length" class="flex flex-wrap gap-1.5">
+              <UBadge
+                v-for="v in versionsOf(a)"
+                :key="v"
+                :color="v === a.default ? 'primary' : 'neutral'"
+                :variant="v === a.default ? 'soft' : 'outline'"
                 size="sm"
-                icon="i-material-symbols-play-arrow"
-                @click="submitFor = a"
-              />
+                class="font-mono"
+              >
+                {{ v }}<span v-if="v === a.default" class="ml-1 opacity-60">default</span>
+              </UBadge>
             </div>
+            <p v-else class="font-mono text-xs text-muted">unversioned</p>
+          </div>
+
+          <div class="mt-3 flex items-center justify-between border-t border-default pt-3 text-sm">
+            <span class="text-muted">Jobs</span>
+            <span class="font-mono">
+              <span :class="countsFor(a.name).running ? 'text-primary' : 'text-muted'"
+                >{{ countsFor(a.name).running }} running</span
+              >
+              <span class="text-dimmed"> · {{ countsFor(a.name).total }} total</span>
+            </span>
           </div>
         </UCard>
       </div>
 
-      <div v-else class="flex flex-col items-center gap-2 rounded-lg border border-default py-12 text-muted">
+      <div
+        v-else
+        class="flex flex-col items-center gap-2 rounded-lg border border-default py-12 text-muted"
+      >
         <UIcon name="i-material-symbols-robot-2-outline" class="size-8" />
         <p class="text-sm">No agents advertised{{ status === 'connected' ? '' : ' yet' }}.</p>
       </div>
 
       <template #fallback>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <USkeleton v-for="i in 3" :key="i" class="h-32 w-full" />
+          <USkeleton v-for="i in 3" :key="i" class="h-40 w-full" />
         </div>
       </template>
     </ClientOnly>
-
-    <USlideover
-      v-model:open="submitOpen"
-      :title="submitFor ? `Run ${submitFor.name}` : 'Run agent'"
-      description="Submit a job to this agent."
-    >
-      <template #body>
-        <JobSubmitForm
-          v-if="submitFor"
-          :default-agent="submitFor.name"
-          @submitted="onSubmitted"
-        />
-      </template>
-    </USlideover>
   </div>
 </template>

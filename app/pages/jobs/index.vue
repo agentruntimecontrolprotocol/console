@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import type { JobListEntry } from '@agentruntimecontrolprotocol/sdk'
-
-const { status, error, jobs, connect, refresh, unwatchJob } = useArcpJobs()
+const { status, error, jobs, connect, refresh } = useArcpJobs()
 
 const columns = [
   { accessorKey: 'status', header: 'Status' },
@@ -12,27 +10,11 @@ const columns = [
 ]
 
 const showSubmit = ref(false)
-const selected = ref<JobListEntry | null>(null)
-const detailOpen = computed({
-  get: () => selected.value !== null,
-  set: (open) => {
-    if (!open) closeDetail()
-  },
-})
 
-function openJob(entry: JobListEntry): void {
-  selected.value = entry
-}
-
-function closeDetail(): void {
-  const id = selected.value?.job_id
-  selected.value = null
-  if (id) void unwatchJob(id)
-}
-
-function onSubmitted(): void {
+function onSubmitted(jobId: string): void {
   showSubmit.value = false
   void refresh()
+  navigateTo(`/jobs/${jobId}`)
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
@@ -121,10 +103,10 @@ function shortId(id: string): string {
           <template #job_id-cell="{ row }">
             <UButton
               :label="shortId(row.original.job_id)"
+              :to="`/jobs/${row.original.job_id}`"
               color="neutral"
               variant="link"
               class="px-0 font-mono"
-              @click="openJob(row.original)"
             />
           </template>
           <template #created_at-cell="{ row }">
@@ -163,17 +145,6 @@ function shortId(id: string): string {
     >
       <template #body>
         <JobSubmitForm @submitted="onSubmitted" />
-      </template>
-    </USlideover>
-
-    <!-- Detail -->
-    <USlideover
-      v-model:open="detailOpen"
-      :title="selected ? `Job ${shortId(selected.job_id)}` : 'Job'"
-      description="Live events and result stream."
-    >
-      <template #body>
-        <JobDetailPanel v-if="selected" :job-id="selected.job_id" :entry="selected" />
       </template>
     </USlideover>
   </div>

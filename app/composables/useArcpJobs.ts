@@ -14,9 +14,11 @@ import type {
 
 export type ArcpStatus = 'idle' | 'connecting' | 'connected' | 'error'
 
+/** §6.2 agent inventory entry — a read-only advertisement, not a runnable. */
 export interface AgentInfo {
   name: string
-  version?: string
+  versions?: string[]
+  default?: string
   description?: string
 }
 
@@ -37,6 +39,18 @@ export interface JobStream {
   /** Assembled text from §8.4 result_chunk events (or an inline result). */
   resultText: string
   terminal: { status: 'success' | 'error'; summary?: string; message?: string } | null
+  startedAt: number | null
+  endedAt: number | null
+}
+
+/** Per-job submit-time detail the runtime echoes (only for jobs we submit). */
+export interface JobMeta {
+  input?: unknown
+  lease?: Record<string, readonly string[]> | undefined
+  expiresAt?: string | undefined
+  budget?: Readonly<Record<string, number>> | undefined
+  credentials?: readonly unknown[] | undefined
+  traceId?: string | undefined
 }
 
 // ── Browser-only singletons shared across the app ────────────────────────────
@@ -78,8 +92,21 @@ const jobStats = computed(() => {
   return s
 })
 
+const jobMeta = reactive<Record<string, JobMeta>>({})
+
 function ensure(jobId: string): JobStream {
-  return (streams[jobId] ??= { events: [], resultText: '', terminal: null })
+  return (streams[jobId] ??= {
+    events: [],
+    resultText: '',
+    terminal: null,
+    startedAt: null,
+    endedAt: null,
+  })
+}
+
+/** Direct children (delegated sub-agents) of a job, from the merged list. */
+function childrenOf(jobId: string): JobListEntry[] {
+  return Object.values(jobsById).filter((j) => j.parent_job_id === jobId)
 }
 
 function routeEvent(env: Envelope): void {
@@ -90,10 +117,11 @@ function routeEvent(env: Envelope): void {
   }
   if (!e.job_id) return
   const s = ensure(e.job_id)
+  if (s.startedAt === null) s.startedAt = Date.now()
   const kind = e.payload?.kind ?? 'event'
   s.events.push({ seq: e.event_seq ?? s.events.length, kind, body: e.payload?.body, at: Date.now() })
   // Bound memory for jobs we auto-subscribe to but never open.
-  if (s.events.length > 300) s.events.splice(0, s.events.length - 300)
+  if (s.events.length > 500) s.events.splice(0, s.events.length - 500)
   if (kind === 'result_chunk') {
     const data = (e.payload?.body as { data?: string } | undefined)?.data
     if (typeof data === 'string') s.resultText += data
@@ -104,6 +132,11 @@ function routeTerminal(env: Envelope, outcome: 'success' | 'error'): void {
   const e = env as unknown as { job_id?: string; payload?: Record<string, unknown> }
   if (!e.job_id) return
   const s = ensure(e.job_id)
+  // A late "not found" — the runtime evicted a job we already saw finish —
+  // must not overwrite a real terminal result.
+  const msg = String(e.payload?.message ?? '')
+  if (outcome === 'error' && /not found/i.test(msg) && (s.terminal || s.resultText)) return
+  s.endedAt = Date.now()
   if (outcome === 'success') {
     const summary = typeof e.payload?.summary === 'string' ? e.payload.summary : undefined
     s.terminal = { status: 'success', ...(summary ? { summary } : {}) }
@@ -183,13 +216,31 @@ async function refresh(): Promise<void> {
 async function submit(opts: SubmitOptions): Promise<JobHandle> {
   const c = await connect()
   const handle = await c.submit(opts)
+  jobMeta[handle.jobId] = {
+    input: opts.input,
+    lease: handle.lease,
+    expiresAt: handle.leaseConstraints?.expires_at,
+    budget: handle.budget,
+    credentials: handle.credentials,
+    traceId: handle.traceId,
+  }
   void refresh().catch(() => {})
   return handle
+}
+
+async function cancel(jobId: string): Promise<void> {
+  const c = await connect()
+  await c.cancelJob(jobId)
+  void refresh().catch(() => {})
 }
 
 async function watchJob(jobId: string): Promise<JobStream> {
   const c = await connect()
   const s = ensure(jobId)
+  // Skip subscribing to a job that's already terminal or that we submitted
+  // ourselves (its events stream in-session) — re-subscribing an evicted job
+  // returns a spurious "not found".
+  if (s.terminal || jobMeta[jobId]) return s
   await subscribeJob(c, jobId, true)
   return s
 }
@@ -219,13 +270,16 @@ export function useArcpJobs() {
     jobs,
     jobStats,
     streams,
+    jobMeta,
     runtime,
     agents,
     features,
     connect,
     refresh,
     submit,
+    cancel,
     watchJob,
     unwatchJob,
+    childrenOf,
   }
 }
