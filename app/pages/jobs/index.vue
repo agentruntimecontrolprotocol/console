@@ -10,7 +10,15 @@ const columns = [
   { accessorKey: 'budget', header: 'Budget' },
   { accessorKey: 'created_at', header: 'Created' },
   { accessorKey: 'trace_id', header: 'Trace' },
+  { accessorKey: 'chevron', header: '' },
 ]
+
+// Clickable-row affordance: cursor + hover tint on selectable rows only
+// (header/footer rows don't carry data-selectable), plus a `group` hook so the
+// trailing chevron lights up on hover.
+const rowUi = {
+  tr: 'group data-[selectable=true]:cursor-pointer data-[selectable=true]:transition-colors data-[selectable=true]:hover:bg-elevated',
+}
 
 // ── filters ───────────────────────────────────────────────────────────────
 const STATUSES = ['running', 'pending', 'success', 'error', 'cancelled', 'timed_out'] as const
@@ -177,7 +185,7 @@ function shortId(id: string): string {
 
       <UCard :ui="{ body: 'p-0 sm:p-0' }">
         <div class="w-full overflow-x-auto">
-          <UTable :data="filtered" :columns="columns" @select="onRowSelect">
+          <UTable :data="filtered" :columns="columns" :ui="rowUi" @select="onRowSelect">
             <template #job_id-cell="{ row }">
               <div class="font-mono leading-tight">
                 <div class="font-semibold text-highlighted">{{ shortId(row.original.job_id) }}</div>
@@ -217,6 +225,12 @@ function shortId(id: string): string {
               <span class="font-mono text-xs text-muted">{{
                 row.original.trace_id ? row.original.trace_id.slice(0, 8) : '—'
               }}</span>
+            </template>
+            <template #chevron-cell>
+              <UIcon
+                name="i-material-symbols-chevron-right"
+                class="size-4 text-dimmed transition-colors group-hover:text-primary"
+              />
             </template>
             <template #empty>
               <div class="flex flex-col items-center gap-2 py-10 text-muted">
