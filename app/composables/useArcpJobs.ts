@@ -59,9 +59,16 @@ export interface JobMeta {
 // bind once and key everything by job_id).
 let client: ARCPClient | null = null
 let connecting: Promise<ARCPClient> | null = null
-let serverUrl = 'http://localhost:7893'
-let token: string | undefined
+// Effective connection target. Sourced from localStorage overrides (set via
+// Settings) and otherwise the build-time runtime config; reactive so Settings
+// can bind to them. `reconnect()` persists and re-dials.
+const serverUrl = ref('http://localhost:7893')
+const token = ref('')
+let configInitialized = false
 const subs = new Map<string, JobSubscription>()
+
+const SERVER_KEY = 'arcp:serverUrl'
+const TOKEN_KEY = 'arcp:token'
 
 const status = ref<ArcpStatus>('idle')
 const error = ref<string | null>(null)
@@ -169,11 +176,11 @@ async function connect(): Promise<ARCPClient> {
       import('../utils/arcp-client'),
       import('../utils/browser-transport'),
     ])
-    const c = createArcpClient(token ? { token } : {})
+    const c = createArcpClient(token.value ? { token: token.value } : {})
     c.on('job.event', routeEvent)
     c.on('job.result', (env) => routeTerminal(env, 'success'))
     c.on('job.error', (env) => routeTerminal(env, 'error'))
-    await c.connect(await BrowserWebSocketTransport.connect(arcpWsUrl(serverUrl)))
+    await c.connect(await BrowserWebSocketTransport.connect(arcpWsUrl(serverUrl.value)))
     client = c
     welcome.value = c.welcomePayload
     status.value = 'connected'
@@ -256,14 +263,79 @@ async function unwatchJob(jobId: string): Promise<void> {
   }
 }
 
+// Build-time defaults, captured once so `resetConfig` doesn't need Nuxt context.
+let envServerUrl = 'http://localhost:7893'
+let envToken = ''
+
+function initConfig(cfg: { arcpServerUrl?: unknown; arcpToken?: unknown }): void {
+  if (configInitialized) return
+  configInitialized = true
+  envServerUrl = (cfg.arcpServerUrl as string) || envServerUrl
+  envToken = (cfg.arcpToken as string) || ''
+  if (import.meta.client) {
+    const savedUrl = localStorage.getItem(SERVER_KEY)
+    const savedToken = localStorage.getItem(TOKEN_KEY)
+    serverUrl.value = savedUrl !== null ? savedUrl : envServerUrl
+    token.value = savedToken !== null ? savedToken : envToken
+  } else {
+    serverUrl.value = envServerUrl
+    token.value = envToken
+  }
+}
+
+/** Close the session and clear all per-session state. */
+async function teardown(): Promise<void> {
+  for (const id of [...subs.keys()]) await unwatchJob(id)
+  try {
+    await client?.close('reconnect')
+  } catch {
+    // ignore
+  }
+  client = null
+  connecting = null
+  for (const k of Object.keys(jobsById)) delete jobsById[k]
+  for (const k of Object.keys(streams)) delete streams[k]
+  for (const k of Object.keys(jobMeta)) delete jobMeta[k]
+  welcome.value = null
+  status.value = 'idle'
+  error.value = null
+}
+
+/** Persist a new connection target and re-dial. */
+async function reconnect(url: string, tok: string): Promise<void> {
+  serverUrl.value = url.trim()
+  token.value = tok.trim()
+  if (import.meta.client) {
+    localStorage.setItem(SERVER_KEY, serverUrl.value)
+    localStorage.setItem(TOKEN_KEY, token.value)
+  }
+  await teardown()
+  await connect()
+}
+
+/** Drop the localStorage overrides and re-dial the build-time defaults. */
+async function resetConfig(): Promise<void> {
+  if (import.meta.client) {
+    localStorage.removeItem(SERVER_KEY)
+    localStorage.removeItem(TOKEN_KEY)
+  }
+  serverUrl.value = envServerUrl
+  token.value = envToken
+  await teardown()
+  await connect()
+}
+
+/** Whether the live connection target differs from the build-time default. */
+const isOverridden = computed(
+  () => serverUrl.value !== envServerUrl || token.value !== envToken,
+)
+
 /**
  * Shared ARCP session for the console: a live jobs list (poll `refresh`),
  * `submit`, and per-job event streaming via `watchJob` → reactive `streams`.
  */
 export function useArcpJobs() {
-  const cfg = useRuntimeConfig().public
-  serverUrl = cfg.arcpServerUrl as string
-  token = (cfg.arcpToken as string) || undefined
+  initConfig(useRuntimeConfig().public)
   return {
     status,
     error,
@@ -274,6 +346,9 @@ export function useArcpJobs() {
     runtime,
     agents,
     features,
+    serverUrl,
+    token,
+    isOverridden,
     connect,
     refresh,
     submit,
@@ -281,5 +356,7 @@ export function useArcpJobs() {
     watchJob,
     unwatchJob,
     childrenOf,
+    reconnect,
+    resetConfig,
   }
 }
