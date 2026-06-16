@@ -35,7 +35,10 @@ export function useArcpClient(opts: CreateArcpClientOptions = {}) {
     status.value = 'connecting'
     error.value = null
     try {
-      const next = createArcpClient(opts)
+      // Fall back to the configured bearer token (NUXT_PUBLIC_ARCP_TOKEN)
+      // unless the caller passed an explicit one.
+      const token = opts.token ?? ((cfg.arcpToken as string) || undefined)
+      const next = createArcpClient({ ...opts, ...(token ? { token } : {}) })
       const transport = await WebSocketTransport.connect(url.value)
       await next.connect(transport)
       client.value = next

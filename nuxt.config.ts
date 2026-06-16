@@ -32,7 +32,12 @@ export default defineNuxtConfig({
     public: {
       // Base URL of the ARCP server this console talks to.
       // Override at runtime with NUXT_PUBLIC_ARCP_SERVER_URL.
-      arcpServerUrl: 'http://localhost:8080',
+      // 7893 matches the local dev runtime (8080 is commonly taken).
+      arcpServerUrl: 'http://localhost:7893',
+      // Bearer token presented on connect. Empty by default (no token);
+      // set NUXT_PUBLIC_ARCP_TOKEN to match the server's accepted token
+      // (the dev runtime accepts `dev-token`).
+      arcpToken: '',
     },
   },
 })
