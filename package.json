@@ -3,6 +3,15 @@
   "private": true,
   "type": "module",
   "description": "Web UI console for controlling and observing an ARCP (Agent Runtime Control Protocol) server.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentruntimecontrolprotocol/console.git"
+  },
+  "homepage": "https://github.com/agentruntimecontrolprotocol/console#readme",
+  "bugs": {
+    "url": "https://github.com/agentruntimecontrolprotocol/console/issues"
+  },
   "engines": {
     "node": ">=22"
   },
