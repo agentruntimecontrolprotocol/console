@@ -76,10 +76,15 @@ function shortId(id: string): string {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight">Jobs</h1>
-        <p class="mt-1 flex items-center gap-2 text-sm text-muted">
-          <span :class="['inline-block size-2 rounded-full', statusMeta.dot]" />
-          {{ statusMeta.label }} · {{ jobs.length }} job{{ jobs.length === 1 ? '' : 's' }}
-        </p>
+        <ClientOnly>
+          <p class="mt-1 flex items-center gap-2 text-sm text-muted">
+            <span :class="['inline-block size-2 rounded-full', statusMeta.dot]" />
+            {{ statusMeta.label }} · {{ jobs.length }} job{{ jobs.length === 1 ? '' : 's' }}
+          </p>
+          <template #fallback>
+            <p class="mt-1 text-sm text-muted">connecting…</p>
+          </template>
+        </ClientOnly>
       </div>
       <div class="flex items-center gap-2">
         <UButton
@@ -93,16 +98,18 @@ function shortId(id: string): string {
       </div>
     </div>
 
-    <UAlert
-      v-if="status === 'error'"
-      color="error"
-      variant="soft"
-      icon="i-material-symbols-cloud-off-outline"
-      title="Can't reach the ARCP server"
-      :description="`${error ?? 'connection failed'} — is the dev runtime up? (pnpm dev:runtime)`"
-    />
+    <ClientOnly>
+      <UAlert
+        v-if="status === 'error'"
+        color="error"
+        variant="soft"
+        icon="i-material-symbols-cloud-off-outline"
+        title="Can't reach the ARCP server"
+        :description="`${error ?? 'connection failed'} — is the dev runtime up? (pnpm dev:runtime)`"
+        class="mb-6"
+      />
 
-    <UCard :ui="{ body: 'p-0 sm:p-0' }">
+      <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <div class="w-full overflow-x-auto">
         <UTable :data="jobs" :columns="columns">
           <template #status-cell="{ row }">
@@ -139,7 +146,14 @@ function shortId(id: string): string {
           </template>
         </UTable>
       </div>
-    </UCard>
+      </UCard>
+
+      <template #fallback>
+        <div class="rounded-lg border border-default p-6">
+          <USkeleton class="h-8 w-full" />
+        </div>
+      </template>
+    </ClientOnly>
 
     <!-- Submit -->
     <USlideover

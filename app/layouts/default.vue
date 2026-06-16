@@ -51,17 +51,22 @@ const isDark = computed({
           <span>{{ $config.public.arcpServerUrl }}</span>
         </div>
         <div class="flex items-center gap-1">
-          <UButton
-            :icon="
-              isDark
-                ? 'i-material-symbols-light-mode-outline'
-                : 'i-material-symbols-dark-mode-outline'
-            "
-            color="neutral"
-            variant="ghost"
-            :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
-            @click="isDark = !isDark"
-          />
+          <ClientOnly>
+            <UButton
+              :icon="
+                isDark
+                  ? 'i-material-symbols-light-mode-outline'
+                  : 'i-material-symbols-dark-mode-outline'
+              "
+              color="neutral"
+              variant="ghost"
+              :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+              @click="isDark = !isDark"
+            />
+            <template #fallback>
+              <div class="size-8" />
+            </template>
+          </ClientOnly>
           <UButton
             icon="i-material-symbols-code"
             color="neutral"

@@ -1,13 +1,18 @@
 <script setup lang="ts">
+const props = defineProps<{ defaultAgent?: string; agentOptions?: string[] }>()
 const emit = defineEmits<{ submitted: [jobId: string] }>()
 
-const { submit } = useArcpJobs()
+const { submit, agents: runtimeAgents } = useArcpJobs()
 
 // Dev runtime's model alias — the lease is advisory here (no provisioner).
 const MODEL = 'tier-local'
 
-const agentOptions = ['chat', 'flaky']
-const agent = ref('chat')
+const agentOptions = computed(() => {
+  if (props.agentOptions?.length) return props.agentOptions
+  const names = runtimeAgents.value.map((a) => a.name)
+  return names.length ? names : ['chat', 'flaky']
+})
+const agent = ref(props.defaultAgent ?? agentOptions.value[0] ?? 'chat')
 const prompt = ref('Summarize the ARCP handshake in two sentences.')
 const pending = ref(false)
 const error = ref<string | null>(null)

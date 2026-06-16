@@ -4,6 +4,7 @@ import type {
   JobHandle,
   JobListEntry,
   JobSubscription,
+  SessionWelcomePayload,
   SubmitOptions,
 } from '@agentruntimecontrolprotocol/sdk'
 
@@ -12,6 +13,17 @@ import type {
 // enters the server bundle. Only `import type` is allowed at module top.
 
 export type ArcpStatus = 'idle' | 'connecting' | 'connected' | 'error'
+
+export interface AgentInfo {
+  name: string
+  version?: string
+  description?: string
+}
+
+function normalizeAgents(list: unknown): AgentInfo[] {
+  if (!Array.isArray(list)) return []
+  return list.map((a) => (typeof a === 'string' ? { name: a } : (a as AgentInfo)))
+}
 
 export interface JobStreamEvent {
   seq: number
@@ -48,6 +60,24 @@ const jobs = computed(() =>
 )
 const streams = reactive<Record<string, JobStream>>({})
 
+// Runtime identity + advertised agents/features, from `session.welcome`.
+const welcome = ref<SessionWelcomePayload | null>(null)
+const runtime = computed(() => welcome.value?.runtime ?? null)
+const agents = computed<AgentInfo[]>(() => normalizeAgents(welcome.value?.capabilities?.agents))
+const features = computed<string[]>(() => welcome.value?.capabilities?.features ?? [])
+
+/** Counts by lifecycle bucket, for dashboards. */
+const jobStats = computed(() => {
+  const s = { active: 0, success: 0, failed: 0, total: 0 }
+  for (const j of Object.values(jobsById)) {
+    s.total += 1
+    if (j.status === 'running' || j.status === 'pending') s.active += 1
+    else if (j.status === 'success') s.success += 1
+    else s.failed += 1
+  }
+  return s
+})
+
 function ensure(jobId: string): JobStream {
   return (streams[jobId] ??= { events: [], resultText: '', terminal: null })
 }
@@ -62,6 +92,8 @@ function routeEvent(env: Envelope): void {
   const s = ensure(e.job_id)
   const kind = e.payload?.kind ?? 'event'
   s.events.push({ seq: e.event_seq ?? s.events.length, kind, body: e.payload?.body, at: Date.now() })
+  // Bound memory for jobs we auto-subscribe to but never open.
+  if (s.events.length > 300) s.events.splice(0, s.events.length - 300)
   if (kind === 'result_chunk') {
     const data = (e.payload?.body as { data?: string } | undefined)?.data
     if (typeof data === 'string') s.resultText += data
@@ -87,6 +119,9 @@ function routeTerminal(env: Envelope, outcome: 'success' | 'error'): void {
   // dropped the job from its (session-scoped) results.
   const row = jobsById[e.job_id]
   if (row) jobsById[e.job_id] = { ...row, status: outcome }
+  // Release the auto-subscription now that the job is done; its events are
+  // already buffered in `streams` for the detail panel.
+  void unwatchJob(e.job_id)
   void refresh().catch(() => {})
 }
 
@@ -107,6 +142,7 @@ async function connect(): Promise<ARCPClient> {
     c.on('job.error', (env) => routeTerminal(env, 'error'))
     await c.connect(await BrowserWebSocketTransport.connect(arcpWsUrl(serverUrl)))
     client = c
+    welcome.value = c.welcomePayload
     status.value = 'connected'
     return c
   })()
@@ -120,10 +156,28 @@ async function connect(): Promise<ARCPClient> {
   }
 }
 
+async function subscribeJob(c: ARCPClient, jobId: string, history: boolean): Promise<void> {
+  if (subs.has(jobId)) return
+  ensure(jobId)
+  try {
+    subs.set(jobId, await c.subscribe(jobId, { history }))
+  } catch {
+    // already observable in-session, or transient — events still route in
+  }
+}
+
 async function refresh(): Promise<void> {
   const c = await connect()
   const { jobs: list } = await c.listJobs(undefined, { limit: 100 })
-  for (const entry of list) jobsById[entry.job_id] = entry
+  for (const entry of list) {
+    jobsById[entry.job_id] = entry
+    // Subscribe to active jobs so we learn their terminal status even after
+    // listJobs evicts them — otherwise they'd stay "running" forever. Few are
+    // active at once, so this stays bounded.
+    if (entry.status === 'running' || entry.status === 'pending') {
+      void subscribeJob(c, entry.job_id, false)
+    }
+  }
 }
 
 async function submit(opts: SubmitOptions): Promise<JobHandle> {
@@ -136,13 +190,7 @@ async function submit(opts: SubmitOptions): Promise<JobHandle> {
 async function watchJob(jobId: string): Promise<JobStream> {
   const c = await connect()
   const s = ensure(jobId)
-  if (!subs.has(jobId)) {
-    try {
-      subs.set(jobId, await c.subscribe(jobId, { history: true }))
-    } catch {
-      // already observable in-session, or transient — events still route in
-    }
-  }
+  await subscribeJob(c, jobId, true)
   return s
 }
 
@@ -165,5 +213,19 @@ export function useArcpJobs() {
   const cfg = useRuntimeConfig().public
   serverUrl = cfg.arcpServerUrl as string
   token = (cfg.arcpToken as string) || undefined
-  return { status, error, jobs, streams, connect, refresh, submit, watchJob, unwatchJob }
+  return {
+    status,
+    error,
+    jobs,
+    jobStats,
+    streams,
+    runtime,
+    agents,
+    features,
+    connect,
+    refresh,
+    submit,
+    watchJob,
+    unwatchJob,
+  }
 }
