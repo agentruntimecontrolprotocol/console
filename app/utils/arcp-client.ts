@@ -1,4 +1,8 @@
-import { ARCPClient, type ARCPClientOptions } from '@agentruntimecontrolprotocol/sdk'
+// Import the client package (not the SDK root): the root barrel drags in the
+// Node-only runtime (better-sqlite3 store, ws transport, node:url/fs/crypto).
+// In the browser this resolves to just `dist/client.js` via the Vite alias in
+// nuxt.config.ts, which only uses browser-safe core subpaths.
+import { ARCPClient, type ARCPClientOptions } from '@agentruntimecontrolprotocol/client'
 
 /** Identity this console advertises to the ARCP runtime in `session.hello`. */
 export const ARCP_CONSOLE_IDENTITY = {
