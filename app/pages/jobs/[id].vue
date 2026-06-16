@@ -14,6 +14,9 @@ const isLive = computed(
   () => entry.value?.status === 'running' || entry.value?.status === 'pending',
 )
 
+// Finished + evicted before we could subscribe: not in the list and no events.
+const unavailable = computed(() => stream.value?.unavailable === true && !entry.value)
+
 const nowTick = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | null = null
 let poll: ReturnType<typeof setInterval> | null = null
@@ -104,6 +107,31 @@ function shortId(id: string): string {
         title="Can't reach the ARCP server"
         description="Is the dev runtime up? (pnpm dev:runtime)"
       />
+
+      <!-- Job finished and was evicted before we could attach -->
+      <div
+        v-else-if="unavailable"
+        class="flex flex-col items-center gap-3 rounded-lg border border-default py-16 text-center"
+      >
+        <UIcon name="i-material-symbols-history-toggle-off" class="size-10 text-muted" />
+        <div>
+          <p class="font-medium">This job is no longer available</p>
+          <p class="mx-auto mt-1 max-w-md text-sm text-muted">
+            It finished and the runtime evicted it from the job list, so its event stream can't be
+            replayed. Open a job from the table while it's still running, or submit one to watch it
+            live.
+          </p>
+        </div>
+        <p class="font-mono text-xs text-dimmed">{{ jobId }}</p>
+        <UButton
+          to="/jobs"
+          label="Back to jobs"
+          color="neutral"
+          variant="soft"
+          size="sm"
+          icon="i-material-symbols-arrow-back"
+        />
+      </div>
 
       <template v-else>
         <!-- Header -->

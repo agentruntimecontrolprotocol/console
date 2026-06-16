@@ -41,6 +41,12 @@ export interface JobStream {
   terminal: { status: 'success' | 'error'; summary?: string; message?: string } | null
   startedAt: number | null
   endedAt: number | null
+  /**
+   * The job finished and was evicted from the runtime before we could observe
+   * it — `job.subscribe` returned "not found" and we have no events. This is
+   * NOT a job failure; the detail view shows an "unavailable" state.
+   */
+  unavailable: boolean
 }
 
 /** Per-job submit-time detail the runtime echoes (only for jobs we submit). */
@@ -108,6 +114,7 @@ function ensure(jobId: string): JobStream {
     terminal: null,
     startedAt: null,
     endedAt: null,
+    unavailable: false,
   })
 }
 
@@ -139,10 +146,15 @@ function routeTerminal(env: Envelope, outcome: 'success' | 'error'): void {
   const e = env as unknown as { job_id?: string; payload?: Record<string, unknown> }
   if (!e.job_id) return
   const s = ensure(e.job_id)
-  // A late "not found" — the runtime evicted a job we already saw finish —
-  // must not overwrite a real terminal result.
+  // "not found" means a subscribe to an evicted/unknown job — it's never a real
+  // job failure. If we already observed the job, keep its real terminal; if we
+  // never saw it at all, mark it unavailable (the detail view explains it).
   const msg = String(e.payload?.message ?? '')
-  if (outcome === 'error' && /not found/i.test(msg) && (s.terminal || s.resultText)) return
+  if (outcome === 'error' && /not found/i.test(msg)) {
+    if (s.terminal || s.resultText || s.events.length > 0) return
+    s.unavailable = true
+    return
+  }
   s.endedAt = Date.now()
   if (outcome === 'success') {
     const summary = typeof e.payload?.summary === 'string' ? e.payload.summary : undefined
