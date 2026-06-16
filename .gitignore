@@ -1,0 +1,32 @@
+# Nuxt dev/build outputs
+.output
+.data
+.nuxt
+.nitro
+.cache
+dist
+
+# Dependencies
+node_modules
+
+# Logs
+logs
+*.log
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Storybook
+storybook-static
+debug-storybook.log
+
+# Local scratch / verification artifacts
+.sb-verify
+
+# Misc
+.DS_Store
+.fleet
+.idea
+.vscode

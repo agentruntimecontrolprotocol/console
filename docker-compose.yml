@@ -1,0 +1,18 @@
+services:
+  console:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # Base URL of the ARCP server the console controls.
+      NUXT_PUBLIC_ARCP_SERVER_URL: ${ARCP_SERVER_URL:-http://localhost:8080}
+      NUXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      # Live-reload source from the host...
+      - .:/app
+      # ...but keep the container's node_modules (don't let the host shadow it).
+      - console_node_modules:/app/node_modules
+    command: pnpm dev
+
+volumes:
+  console_node_modules:
