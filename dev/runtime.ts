@@ -18,6 +18,9 @@ async function main(): Promise<void> {
     bearer: new StaticBearerVerifier(
       new Map([[env.arcpToken, { principal: 'console' }]]),
     ),
+    // tier-local is a slow local 20b — widen the heartbeat window (default
+    // 30s × 2) so long completions aren't killed mid-stream.
+    heartbeatIntervalSeconds: 60,
   })
 
   server.registerAgent('chat', chatAgent)

@@ -16,6 +16,10 @@ const PROMPTS = [
 ]
 
 const INTERVAL_MS = Number(process.env.DRIVE_INTERVAL_MS ?? 4000)
+// Serialize jobs by default — spruce's single-GPU 20b can't take concurrent
+// requests (it 502s and jobs run long enough to miss heartbeats). Bump
+// DRIVE_MAX_INFLIGHT if the backend can handle more.
+const MAX_INFLIGHT = Number(process.env.DRIVE_MAX_INFLIGHT ?? 1)
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -55,8 +59,14 @@ async function main(): Promise<void> {
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
 
+  let inflight = 0
   let n = 0
   while (running) {
+    if (inflight >= MAX_INFLIGHT) {
+      await sleep(500)
+      continue
+    }
+
     n += 1
     // ~1 in 6 jobs fails, for a realistic running/done/failed mix.
     const fail = n % 6 === 0
@@ -70,16 +80,21 @@ async function main(): Promise<void> {
         input: agent === 'chat' ? { prompt, maxTokens: 1024 } : {},
         lease: { 'model.use': [env.litellmModel], 'cost.budget': ['USD:0.10'] },
       })
-      process.stdout.write(`#${seq} → ${agent} ${handle.jobId}\n`)
+      inflight += 1
+      process.stdout.write(`#${seq} → ${agent} ${handle.jobId} (inflight ${inflight})\n`)
       void handle.done.then(
-        (result) =>
+        (result) => {
+          inflight -= 1
           process.stdout.write(
             `#${seq} ✓ ${handle.jobId}: ${result.summary ?? result.final_status ?? 'ok'}\n`,
-          ),
-        (err) =>
+          )
+        },
+        (err) => {
+          inflight -= 1
           process.stdout.write(
             `#${seq} ✗ ${handle.jobId}: ${err instanceof Error ? err.message : String(err)}\n`,
-          ),
+          )
+        },
       )
     } catch (err) {
       process.stderr.write(
