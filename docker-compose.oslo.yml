@@ -1,0 +1,43 @@
+# ------------------------------------------------------------------------------
+# ARCP Console — production deploy pointed at oslo's ARCP runtime on spruce.
+#
+# Single host, content-negotiated at the Traefik edge:
+#   https://arcp.h12o.io → this console UI (SSO-gated via authentik)
+#   wss://arcp.h12o.io   → oslo's ARCP runtime (spruce:18791, LAN + bearer)
+# Same origin, so the browser's wss connect has no mixed-content problem.
+# This container serves the UI on host :3838 (Traefik → 3838).
+#
+# Required host env — the console's bearer token IS oslo's gateway token:
+#   source from Vault `secret/services/clawkit` or oslo `env/.env.openclaw-arcp`
+#   (the OPENCLAW_GATEWAY_TOKEN value), then:
+#     export ARCP_CONSOLE_TOKEN=<OPENCLAW_GATEWAY_TOKEN>
+#
+# Deploy on spruce (once arcp.h12o.io is routed):
+#   ARCP_CONSOLE_TOKEN=… docker compose -f docker-compose.oslo.yml up -d --build
+# Before the route is live, point it at the LAN endpoint instead:
+#   ARCP_SERVER_URL=ws://172.16.20.21:18791 ARCP_CONSOLE_TOKEN=… \
+#     docker compose -f docker-compose.oslo.yml up -d --build
+# ------------------------------------------------------------------------------
+services:
+  arcp-console:
+    build: .
+    container_name: arcp-console
+    restart: unless-stopped
+    ports:
+      - "3838:3000"
+    environment:
+      # The browser connects here over WS(S). Default is the same-origin
+      # Traefik-fronted endpoint; override ARCP_SERVER_URL to the LAN ws
+      # endpoint (ws://172.16.20.21:18791) before the Traefik route exists.
+      # The console maps http(s)→ws(s) itself.
+      NUXT_PUBLIC_ARCP_SERVER_URL: ${ARCP_SERVER_URL:-wss://arcp.h12o.io}
+      # NUXT_PUBLIC_* is exposed to the browser bundle — this is why the
+      # console UI itself is SSO-gated at the Traefik edge.
+      NUXT_PUBLIC_ARCP_TOKEN: ${ARCP_CONSOLE_TOKEN:?set ARCP_CONSOLE_TOKEN to oslo OPENCLAW_GATEWAY_TOKEN}
+      NUXT_TELEMETRY_DISABLED: "1"
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
