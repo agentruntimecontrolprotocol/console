@@ -75,6 +75,36 @@ async function onCancel(): Promise<void> {
   }
 }
 
+// The result is exposed only as a downloadable artifact, available once the job
+// has reached a terminal state.
+const completed = computed(
+  () => stream.value?.terminal != null || (entry.value != null && !isLive.value),
+)
+
+function fmtBytes(n: number): string {
+  return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`
+}
+
+const artifact = computed(() => {
+  const text = stream.value?.resultText
+  if (!text || !completed.value) return null
+  const bytes = new TextEncoder().encode(text).length
+  return { body: text, filename: `${jobId.value}.txt`, size: fmtBytes(bytes) }
+})
+
+function downloadArtifact(): void {
+  const a = artifact.value
+  if (!a) return
+  const url = URL.createObjectURL(new Blob([a.body], { type: 'text/plain' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = a.filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 const copied = ref(false)
 async function copyId(): Promise<void> {
   try {
@@ -193,14 +223,38 @@ function shortId(id: string): string {
           </blockquote>
         </div>
 
-        <!-- Split: stream | authority -->
+        <!-- Split: thinking/log stream (main) | authority + artifact -->
         <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
           <JobEventStream
             :events="stream?.events ?? []"
             :live="isLive"
             :terminal="stream?.terminal ?? null"
           />
-          <JobAuthorityPanel :entry="entry" :meta="meta" :children="children" />
+
+          <div class="flex flex-col gap-5">
+            <!-- Artifact — the result, downloadable once the job is complete -->
+            <div v-if="artifact" class="rounded-lg border border-default bg-elevated/40 p-4">
+              <div class="flex items-center gap-2">
+                <UIcon name="i-material-symbols-deployed-code-outline" class="size-5 text-primary" />
+                <h3 class="text-sm font-semibold">Artifact</h3>
+              </div>
+              <p class="mt-1.5 truncate font-mono text-xs text-muted">
+                {{ artifact.filename }} · {{ artifact.size }}
+              </p>
+              <UButton
+                icon="i-material-symbols-download-2-outline"
+                label="Download"
+                color="neutral"
+                variant="soft"
+                size="sm"
+                block
+                class="mt-3"
+                @click="downloadArtifact"
+              />
+            </div>
+
+            <JobAuthorityPanel :entry="entry" :meta="meta" :children="children" />
+          </div>
         </div>
       </template>
 

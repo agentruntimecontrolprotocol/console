@@ -15,14 +15,6 @@ onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })
 
-const agentIcon: Record<string, string> = {
-  chat: 'i-material-symbols-chat-outline',
-  flaky: 'i-material-symbols-warning-outline',
-}
-function iconFor(name: string): string {
-  return agentIcon[name] ?? 'i-material-symbols-robot-2-outline'
-}
-
 // Versions advertised by the runtime (§6.2). Falls back to the default, or
 // "unversioned" when the runtime advertises a bare agent name.
 function versionsOf(a: { versions?: string[]; default?: string }): string[] {
@@ -67,7 +59,7 @@ function countsFor(name: string): { running: number; total: number } {
         <UCard v-for="a in agents" :key="a.name">
           <div class="flex items-center gap-3">
             <div class="flex size-10 items-center justify-center rounded-md bg-primary/10">
-              <UIcon :name="iconFor(a.name)" class="size-5 text-primary" />
+              <UIcon name="i-material-symbols-light-robot-2-outline" class="size-5 text-primary" />
             </div>
             <div class="min-w-0">
               <div class="truncate font-mono font-semibold text-highlighted">{{ a.name }}</div>

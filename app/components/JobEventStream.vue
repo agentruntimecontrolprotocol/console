@@ -9,14 +9,24 @@ const props = defineProps<{
 
 const scroller = ref<HTMLElement | null>(null)
 
+// The result is offered as a downloadable artifact, not shown in the trace, so
+// the raw streamed `result_chunk` lines are filtered out here.
+const displayEvents = computed(() => props.events.filter((e) => e.kind !== 'result_chunk'))
+
 function body<T = Record<string, unknown>>(ev: JobStreamEvent): T {
   return (ev.body ?? {}) as T
 }
 
 const seqRange = computed(() => {
-  const seqs = props.events.map((e) => e.seq).filter((n) => typeof n === 'number')
+  const seqs = displayEvents.value.map((e) => e.seq).filter((n) => typeof n === 'number')
   return seqs.length ? `seq ${Math.min(...seqs)}–${Math.max(...seqs)}` : ''
 })
+
+// Only failures get a terminal banner now — successful results live in the
+// dedicated Result panel.
+const errorTerminal = computed(() =>
+  props.terminal?.status === 'error' ? props.terminal : null,
+)
 
 function logColor(level: string): string {
   return level === 'error'
@@ -28,7 +38,7 @@ function logColor(level: string): string {
 
 // Autoscroll only when already pinned near the bottom.
 watch(
-  () => props.events.length,
+  () => displayEvents.value.length,
   async () => {
     const el = scroller.value
     if (!el) return
@@ -54,7 +64,7 @@ watch(
       class="max-h-[62vh] overflow-y-auto bg-default/40 py-2 font-mono text-xs leading-relaxed"
     >
       <div
-        v-for="(ev, i) in events"
+        v-for="(ev, i) in displayEvents"
         :key="`${ev.seq}-${i}`"
         class="group"
       >
@@ -112,12 +122,6 @@ watch(
               </span>
             </template>
 
-            <!-- result_chunk → show the streamed text -->
-            <template v-else-if="ev.kind === 'result_chunk'">
-              <span class="mr-2 text-muted">result</span>
-              <span class="text-default">{{ body(ev).data }}</span>
-            </template>
-
             <!-- tool_call -->
             <template v-else-if="ev.kind === 'tool_call'">
               <span class="mr-2 text-primary">tool_call</span>
@@ -163,36 +167,23 @@ watch(
         </div>
       </div>
 
-      <!-- terminal banner -->
-      <div v-if="terminal" class="px-4 py-3">
-        <div
-          :class="[
-            'flex items-center gap-3 rounded-md border p-3',
-            terminal.status === 'success'
-              ? 'border-success/40 bg-success/5'
-              : 'border-error/40 bg-error/5',
-          ]"
-        >
+      <!-- terminal banner — failures only; successful output is the artifact -->
+      <div v-if="errorTerminal" class="px-4 py-3">
+        <div class="flex items-center gap-3 rounded-md border border-error/40 bg-error/5 p-3">
           <UIcon
-            :name="
-              terminal.status === 'success'
-                ? 'i-material-symbols-check-circle-outline'
-                : 'i-material-symbols-error-outline'
-            "
-            :class="['size-6 shrink-0', terminal.status === 'success' ? 'text-success' : 'text-error']"
+            name="i-material-symbols-error-outline"
+            class="size-6 shrink-0 text-error"
           />
           <div class="min-w-0">
-            <div class="font-sans text-sm font-medium text-default">
-              job.{{ terminal.status === 'success' ? 'result · success' : 'error' }}
-            </div>
+            <div class="font-sans text-sm font-medium text-default">job.error</div>
             <div class="truncate text-xs text-muted">
-              {{ terminal.summary ?? terminal.message ?? '' }}
+              {{ errorTerminal.message ?? '' }}
             </div>
           </div>
         </div>
       </div>
 
-      <div v-if="!events.length && !terminal" class="px-4 py-8 text-center text-muted">
+      <div v-if="!displayEvents.length && !errorTerminal" class="px-4 py-8 text-center text-muted">
         Waiting for events…
       </div>
     </div>
