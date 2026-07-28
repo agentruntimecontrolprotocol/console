@@ -20,7 +20,7 @@ function required(name: string): string {
 
 export const env = {
   /** LiteLLM proxy base (OpenAI-compatible). LAN-only — needs the VPN/home net. */
-  litellmUrl: (process.env.LITELLM_URL ?? 'https://litellm.h12o.io').replace(/\/+$/, ''),
+  litellmUrl: (process.env.LITELLM_URL ?? 'https://litellm.octet.stream').replace(/\/+$/, ''),
   /** Virtual key scoped to tier-local. Never logged. */
   litellmKey: required('LITELLM_KEY'),
   /** Model alias routed to spruce's Ollama (gpt-oss:20b, $0). */
